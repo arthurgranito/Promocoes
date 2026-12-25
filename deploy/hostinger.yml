@@ -7,7 +7,7 @@ services:
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       ML_CLIENT_ID: ${ML_CLIENT_ID:-}
       ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
-      # A chave do DeepSeek e lida do .env do Hermes; so DEEPSEEK_API_KEY e usada.
+      # A chave do DeepSeek e lida do data/.env do Hermes; so DEEPSEEK_API_KEY e usada.
       DEEPSEEK_ENV_FILE: /segredos/hermes.env
       VERSAO: 5434edf99b430e0e359bcda52918b8691d10e0ff
       BANCO: /data/promobot.db
@@ -17,7 +17,7 @@ services:
     volumes:
       - dados:/data
       - type: bind
-        source: /docker/hermes-agent-84v2/.env
+        source: /docker/hermes-agent-84v2/data/.env
         target: /segredos/hermes.env
         read_only: true
         bind:
