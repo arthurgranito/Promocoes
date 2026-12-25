@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from bs4 import BeautifulSoup
 
-from .modelos import Oferta, centavos
+from .modelos import Oferta, centavos, relevante
 
 log = logging.getLogger("promobot")
 
@@ -203,6 +203,8 @@ class Fontes:
         achados = self._ml("/products/search", site_id="MLB", status="active", q=termo, limit=10)
         ofertas = []
         for p in achados.get("results", []):
+            if not relevante(p["name"], termo):  # a busca deles traz muita coisa parecida
+                continue
             try:
                 anuncios = self._ml(f"/products/{p['id']}/items").get("results", [])
             except FonteErro as e:

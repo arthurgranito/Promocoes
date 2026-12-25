@@ -30,8 +30,8 @@ Regras ficam em `config.yaml`. Pelo Telegram dá para pedir aviso por preço má
 Eletrogate, RoboCore, MakerHero, UsinaInfo, Saravati, Casa da Robótica, Baú da Eletrônica,
 Hu Infinito e SmartKits. As categorias ficam em `config.yaml`.
 
-- **Mercado Livre**: desligado. Usa a API oficial: crie um app em developers.mercadolivre.com.br,
-  preencha `ML_CLIENT_ID` e `ML_CLIENT_SECRET` no `.env` e descomente a linha no `config.yaml`.
+- **Mercado Livre**: usa a API oficial. Crie um app em developers.mercadolivre.com.br e
+  preencha `ML_CLIENT_ID` e `ML_CLIENT_SECRET`. Sem eles, só esta loja fica de fora.
   Ainda não foi testado com credencial real.
 - **Amazon, Pelando e Promobit**: fora, porque recusam robôs identificados.
 

@@ -57,4 +57,5 @@ lojas:
     arduino/kits-arduino, embarcados/raspberry-pi, robotica/kits-de-robotica, robotica/chassis,
     robotica/servo-motor, robotica/motores, robotica/drivers, sensores, displays/oled]
   # API oficial: aqui sao termos de busca. Precisa de ML_CLIENT_ID e ML_CLIENT_SECRET no .env.
-  # mercadolivre: [esp32, esp32-s3, arduino uno, raspberry pi pico, servo mg996r, nema 17]
+  mercadolivre: [esp32, esp32-s3, esp32-c3, arduino uno, arduino nano, raspberry pi pico,
+    servo mg996r, nema 17, kit robotica, display oled]

@@ -147,7 +147,8 @@ def test_mercadolivre_menor_preco_novo_e_reusa_token():
         if req.url.path == "/products/search":
             return httpx.Response(200, json={"results": [
                 {"id": "MLB1", "name": "ESP32", "pictures": [{"url": "http://f"}]},
-                {"id": "MLB2", "name": "Sem anuncio"}]})
+                {"id": "MLB2", "name": "ESP32 sem anuncio"},
+                {"id": "MLB3", "name": "Capinha de celular"}]})
         if "MLB2" in req.url.path:
             return httpx.Response(404, json={})
         return httpx.Response(200, json={"results": [
