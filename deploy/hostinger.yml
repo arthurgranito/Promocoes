@@ -1,0 +1,31 @@
+services:
+  promobot:
+    image: python:3.13-slim
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+      ML_CLIENT_ID: ${ML_CLIENT_ID:-}
+      ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
+      VERSAO: __VERSAO__
+      BANCO: /data/promobot.db
+      TZ: America/Sao_Paulo
+      PYTHONUNBUFFERED: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    volumes:
+      - dados:/data
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -z "$$TELEGRAM_TOKEN" ]; then
+          echo "Falta TELEGRAM_TOKEN nas variaveis do projeto."
+          exec sleep infinity
+        fi
+        mkdir -p /app && cd /app
+        python -c "import os,urllib.request as u; u.urlretrieve('https://codeload.github.com/arthurgranito/Promocoes/tar.gz/'+os.environ['VERSAO'],'/tmp/c.tgz')"
+        tar xzf /tmp/c.tgz --strip-components=1
+        pip install -q --no-cache-dir -r requirements.txt
+        exec python -m promobot
+volumes:
+  dados:

@@ -160,3 +160,13 @@ def test_loja_que_recusa_descansa_ate_a_proxima_ronda(tmp_path):
     assert len(pedidos) == 3 and "HTTP 503" in bot.status
     bot.ronda(bot.banco)
     assert len(pedidos) == 6
+
+
+def test_so_vira_dono_com_o_codigo(tmp_path):
+    bot, _ = montar(tmp_path, chat="")
+    bot.iniciar_rondas = lambda: None
+    bot.tratar({"chat": {"id": 99}, "text": "/start"})
+    assert bot.chat == "" and bot.banco.dono() == ""
+    bot.tratar({"chat": {"id": 7}, "text": f"/start {bot.codigo}"})
+    assert bot.chat == "7"
+    assert montar(tmp_path, chat="")[0].chat == "7"  # sobrevive a reinicio

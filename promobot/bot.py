@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from collections import Counter
@@ -34,6 +35,8 @@ class Bot:
         self.status = "Ainda não terminei nenhuma ronda."
         self.banco = Banco(caminho_banco)
         self.banco.semear(cfg.get("produtos") or [])
+        self.chat = chat or self.banco.dono()
+        self.codigo = secrets.token_hex(4)
 
     def _coletar(self, termo: str, erros: dict[str, str],
                  seguidas: Counter | None = None) -> list[Oferta]:
@@ -148,16 +151,25 @@ class Bot:
         if not texto:
             return
         if not self.chat:
-            self.tg.enviar(chat, f"Seu chat id é <code>{chat}</code>. Coloque em "
-                                 "TELEGRAM_CHAT_ID no .env e reinicie o bot.")
+            # Sem o codigo do log ninguem vira dono, mesmo achando o bot antes.
+            if secrets.compare_digest(texto.strip().encode(), f"/start {self.codigo}".encode()):
+                self.banco.definir_dono(chat)
+                self.chat = chat
+                self.tg.enviar(chat, "Conectado! A primeira ronda começou.\n\n" + AJUDA)
+                self.iniciar_rondas()
+            else:
+                self.tg.enviar(chat, "Mande /start seguido do código que aparece no log do bot.")
         elif chat == self.chat:
             self.tg.enviar(chat, self.responder(texto))
 
+    def iniciar_rondas(self):
+        threading.Thread(target=self.rondas, daemon=True).start()
+
     def rodar(self):
         if self.chat:
-            threading.Thread(target=self.rondas, daemon=True).start()
+            self.iniciar_rondas()
         else:
-            log.warning("TELEGRAM_CHAT_ID vazio: so respondo o chat id, sem rondas")
+            log.warning("Sem dono ainda. Mande ao bot: /start %s", self.codigo)
         offset = 0
         while True:
             try:

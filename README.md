@@ -13,8 +13,10 @@ Precisa de Docker com o plugin compose.
 1. No Telegram, fale com o @BotFather, mande `/newbot` e copie o token.
 2. Na VPS, dentro da pasta do projeto: `cp .env.example .env` e preencha `TELEGRAM_TOKEN`.
 3. `docker compose up -d --build`
-4. Mande `/start` pro bot. Ele responde seu chat id: coloque em `TELEGRAM_CHAT_ID`.
-5. `docker compose up -d` de novo. Logs: `docker compose logs -f`
+4. `docker compose logs` mostra um código. Mande `/start CODIGO` pro bot e pronto.
+
+No Docker Manager da Hostinger, use `deploy/hostinger.yml`: ele baixa o código do GitHub na
+versão indicada em `VERSAO`, sem precisar de build. O token vai nas variáveis do projeto.
 
 Regras e lojas ficam em `config.yaml`; a lista de produtos você muda pelo Telegram (`/start` mostra os comandos).
 

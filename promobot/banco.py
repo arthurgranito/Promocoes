@@ -31,6 +31,13 @@ class Banco:
             self.adicionar(str(p["busca"]), round(m * 100) if m is not None else None)
         self.c.execute("INSERT INTO estado VALUES('semeado', '1')")
 
+    def dono(self) -> str:
+        r = self.c.execute("SELECT valor FROM estado WHERE chave='dono'").fetchone()
+        return r[0] if r else ""
+
+    def definir_dono(self, chat: str):
+        self.c.execute("INSERT OR REPLACE INTO estado VALUES('dono', ?)", (chat,))
+
     def produtos(self) -> list[tuple[int, str, int | None]]:
         return self.c.execute("SELECT id, busca, maximo FROM produtos ORDER BY id").fetchall()
 
