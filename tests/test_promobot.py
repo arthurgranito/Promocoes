@@ -5,7 +5,7 @@ import pytest
 
 from promobot.banco import DIA, Banco
 from promobot.bot import Bot
-from promobot.fontes import FonteErro, buscar, ler_amazon, ler_mercadolivre
+from promobot.fontes import FonteErro, Lojas, ler_eletrogate
 from promobot.modelos import Oferta, centavos, reais, relevante
 from promobot.promocao import avaliar
 from promobot.telegram import Telegram, TelegramErro
@@ -13,10 +13,11 @@ from promobot.telegram import Telegram, TelegramErro
 REGRAS = dict(queda_minima_pct=15, dias_minimos_historico=5, janela_dias=60,
               desconto_anunciado_minimo_pct=35, queda_para_repetir_pct=5, repetir_apos_dias=14)
 AGORA = 1000 * DIA + 100.0
-# HTML sintetico: testa a logica do parser, nao prova que o site usa este layout hoje.
-AMAZON = """<div data-component-type="s-search-result" data-asin="B0X"><h2>ESP32 DevKit</h2>
-<span class="a-price"><span class="a-offscreen">R$ 30,00</span></span>
-<span class="a-price a-text-price"><span class="a-offscreen">R$ 60,00</span></span></div>"""
+# Trecho reduzido no formato visto na pagina real em dez/2026.
+EG = """<div class="listagem-item" data-id="9"><a class="nome-produto" href="http://e/a">ESP32</a>
+<s class="preco-venda">R$ 60,00</s><strong data-sell-price="30.00">R$ 30,00</strong></div>
+<div class="listagem-item indisponivel" data-id="8"><a class="nome-produto" href="http://e/b">
+Esgotado</a></div>"""
 
 
 def of(preco, de=None):
@@ -75,21 +76,32 @@ def test_semear_nao_ressuscita_removido():
     assert b.produtos() == []
 
 
-def test_parsers():
-    assert ler_amazon(AMAZON) == [Oferta("amazon", "B0X", "ESP32 DevKit", 3000,
-                                         "https://www.amazon.com.br/dp/B0X", 6000)]
-    ml = """<li class="ui-search-layout__item"><a class="poly-component__title"
-      href="https://produto.mercadolivre.com.br/MLB-123-esp32?x=1">ESP32</a>
-      <s class="andes-money-amount">R$<span>50</span></s><div class="poly-price__current">
-      <span class="andes-money-amount">R$<span>29</span>,<span>90</span></span></div></li>"""
-    assert ler_mercadolivre(ml) == [Oferta("mercadolivre", "MLB123", "ESP32", 2990,
-                                           "https://produto.mercadolivre.com.br/MLB-123-esp32", 5000)]
-
-
-def test_pagina_sem_produto_e_erro():
-    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="captcha")))
+def test_ler_eletrogate_ignora_esgotado_e_acusa_bloqueio():
+    assert ler_eletrogate(EG) == [Oferta("eletrogate", "9", "ESP32", 3000, "http://e/a", 6000)]
     with pytest.raises(FonteErro):
-        buscar(c, "amazon", "esp32")
+        ler_eletrogate("Acesso Bloqueado")
+
+
+def test_mercadolivre_menor_preco_novo_e_reusa_token():
+    tokens = []
+
+    def api(req):
+        if req.url.path == "/oauth/token":
+            tokens.append(1)
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 21600})
+        assert req.headers["Authorization"] == "Bearer t"
+        if req.url.path == "/products/search":
+            return httpx.Response(200, json={"results": [{"id": "MLB1", "name": "ESP32"},
+                                                         {"id": "MLB2", "name": "Sem anuncio"}]})
+        if "MLB2" in req.url.path:
+            return httpx.Response(404, json={})
+        return httpx.Response(200, json={"results": [
+            {"price": 40.5, "original_price": 60, "condition": "new"},
+            {"price": 10, "condition": "used"}, {"price": 45, "condition": "new"}]})
+    lojas = Lojas(httpx.Client(transport=httpx.MockTransport(api)), {}, "id", "s")
+    assert lojas.buscar("mercadolivre", "esp32") == [
+        Oferta("mercadolivre", "MLB1", "ESP32", 4050, "https://www.mercadolivre.com.br/p/MLB1", 6000)]
+    assert len(tokens) == 1
 
 
 def montar(tmp_path, chat="7", falha=False):
@@ -100,12 +112,12 @@ def montar(tmp_path, chat="7", falha=False):
             raise httpx.ConnectError("x", request=req)
         enviados.append(json.loads(req.content))
         return httpx.Response(200, json={"ok": True, "result": {}})
-    loja = httpx.MockTransport(lambda r: httpx.Response(200, text=AMAZON))
-    cfg = dict(fontes=["amazon"], promocao=REGRAS, pausa_entre_buscas_segundos=0,
+    loja = httpx.MockTransport(lambda r: httpx.Response(200, text=EG))
+    cfg = dict(fontes=["eletrogate"], eletrogate=dict(categorias=["esp32"]), promocao=REGRAS, pausa_entre_buscas_segundos=0,
                produtos=[{"busca": "esp32"}])
     bot = Bot(cfg, str(tmp_path / "b.db"),
               Telegram("SEGREDO", httpx.Client(transport=httpx.MockTransport(tg))),
-              chat, httpx.Client(transport=loja))
+              chat, Lojas(httpx.Client(transport=loja), cfg))
     return bot, enviados
 
 
@@ -119,7 +131,7 @@ def test_ronda_envia_uma_vez(tmp_path):
 def test_falha_no_envio_tenta_de_novo_e_nao_vaza_token(tmp_path):
     bot, _ = montar(tmp_path, falha=True)
     bot.ronda(bot.banco)
-    assert bot.banco.ultimo_alerta("amazon", "B0X") is None
+    assert bot.banco.ultimo_alerta("eletrogate", "9") is None
     with pytest.raises(TelegramErro) as e:
         bot.tg.enviar(1, "x")
     assert "SEGREDO" not in str(e.value)
@@ -131,3 +143,20 @@ def test_so_o_dono_comanda(tmp_path):
     assert not enviados and len(bot.banco.produtos()) == 1
     bot.tratar({"chat": {"id": 7}, "text": "/add esp32-c3 | 25"})
     assert bot.banco.produtos()[1][1:] == ("esp32-c3", 2500)
+
+
+def test_loja_que_recusa_descansa_ate_a_proxima_ronda(tmp_path):
+    pedidos = []
+
+    def loja(req):
+        pedidos.append(1)
+        return httpx.Response(503)
+    bot, _ = montar(tmp_path)
+    bot.cfg["fontes"] = ["mercadolivre"]
+    bot.lojas = Lojas(httpx.Client(transport=httpx.MockTransport(loja)), bot.cfg, "id", "s")
+    for i in range(6):
+        bot.banco.adicionar(f"p{i}", None)
+    bot.ronda(bot.banco)
+    assert len(pedidos) == 3 and "HTTP 503" in bot.status
+    bot.ronda(bot.banco)
+    assert len(pedidos) == 6

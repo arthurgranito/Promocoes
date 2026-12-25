@@ -18,6 +18,16 @@ Precisa de Docker com o plugin compose.
 
 Regras e lojas ficam em `config.yaml`; a lista de produtos você muda pelo Telegram (`/start` mostra os comandos).
 
+## Lojas
+
+- **Eletrogate**: lê as categorias listadas em `config.yaml`, uma vez por ronda.
+- **Mercado Livre**: desligado. Usa a API oficial: crie um app em developers.mercadolivre.com.br,
+  preencha `ML_CLIENT_ID` e `ML_CLIENT_SECRET` no `.env` e adicione `mercadolivre` em `fontes`.
+  Ainda não foi testado com credencial real.
+- **Amazon**: fora, porque recusa robôs identificados. O caminho é a API oficial de afiliados.
+
+Preços não incluem frete.
+
 ## Testes
 
 `pip install -r requirements.txt pytest && python -m pytest`

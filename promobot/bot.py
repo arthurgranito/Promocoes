@@ -3,13 +3,14 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from html import escape
 
 import httpx
 import yaml
 
 from .banco import Banco
-from .fontes import CABECALHOS, FONTES, FonteErro, buscar
+from .fontes import FONTES, IDENTIDADE, FonteErro, Lojas
 from .modelos import Oferta, centavos, reais, relevante
 from .promocao import avaliar
 from .telegram import Telegram, TelegramErro
@@ -27,19 +28,26 @@ AJUDA = """<b>Caçador de promoções</b>
 
 
 class Bot:
-    def __init__(self, cfg: dict, caminho_banco: str, tg: Telegram, chat: str, http: httpx.Client):
-        self.cfg, self.caminho, self.tg, self.chat, self.http = cfg, caminho_banco, tg, chat, http
+    def __init__(self, cfg: dict, caminho_banco: str, tg: Telegram, chat: str, lojas: Lojas):
+        self.cfg, self.caminho, self.tg, self.chat, self.lojas = cfg, caminho_banco, tg, chat, lojas
         self.acordar = threading.Event()
         self.status = "Ainda não terminei nenhuma ronda."
         self.banco = Banco(caminho_banco)
         self.banco.semear(cfg.get("produtos") or [])
 
-    def _coletar(self, termo: str, erros: dict[str, str]) -> list[Oferta]:
+    def _coletar(self, termo: str, erros: dict[str, str],
+                 seguidas: Counter | None = None) -> list[Oferta]:
+        """`seguidas` conta falhas em sequencia: apos 3, a loja descansa ate a outra ronda."""
         achadas = []
+        seguidas = Counter() if seguidas is None else seguidas
         for fonte in self.cfg["fontes"]:
+            if seguidas[fonte] >= 3:
+                continue
+            seguidas[fonte] += 1
             try:
-                achadas += [o for o in buscar(self.http, fonte, termo)
+                achadas += [o for o in self.lojas.buscar(fonte, termo)
                             if relevante(o.titulo, termo, self.cfg.get("ignorar") or [])]
+                seguidas[fonte] = 0
             except FonteErro as e:
                 erros[fonte] = f"{termo}: {e}"
                 log.warning("%s / %s: %s", fonte, termo, e)
@@ -50,13 +58,23 @@ class Bot:
 
     def ronda(self, banco: Banco):
         erros: dict[str, str] = {}
+        seguidas: Counter = Counter()
         vistas: dict[tuple[str, str], tuple[Oferta, int | None]] = {}
+        falha_catalogo = None
+        if "eletrogate" in self.cfg["fontes"]:
+            try:
+                self.lojas.atualizar_catalogo()
+            except FonteErro as e:
+                falha_catalogo = str(e)
+                log.warning("eletrogate: %s", e)
         for _, termo, maximo in banco.produtos():
-            for o in self._coletar(termo, erros):
+            for o in self._coletar(termo, erros, seguidas):
                 _, m = vistas.get((o.fonte, o.id), (None, None))
                 limites = [x for x in (m, maximo) if x is not None]
                 vistas[(o.fonte, o.id)] = (o, max(limites) if limites else None)
-            time.sleep(self.cfg.get("pausa_entre_buscas_segundos", 5))
+            time.sleep(self.cfg.get("pausa_entre_buscas_segundos", 2))
+        if falha_catalogo:
+            erros["eletrogate"] = falha_catalogo
         enviados = 0
         for o, maximo in sorted(vistas.values(), key=lambda v: v[0].preco):
             motivo = avaliar(o, maximo, banco, self.cfg["promocao"])
@@ -166,6 +184,8 @@ def main():
         cfg = yaml.safe_load(f)
     if ruins := set(cfg["fontes"]) - set(FONTES):
         raise SystemExit(f"Fontes desconhecidas no config: {ruins}")
-    http = httpx.Client(headers=CABECALHOS, timeout=25, follow_redirects=True)
+    http = httpx.Client(headers=IDENTIDADE, timeout=25, follow_redirects=True)
+    lojas = Lojas(http, cfg, os.environ.get("ML_CLIENT_ID", "").strip(),
+                  os.environ.get("ML_CLIENT_SECRET", "").strip())
     Bot(cfg, os.environ.get("BANCO", "data/promobot.db"), Telegram(token),
-        os.environ.get("TELEGRAM_CHAT_ID", "").strip(), http).rodar()
+        os.environ.get("TELEGRAM_CHAT_ID", "").strip(), lojas).rodar()

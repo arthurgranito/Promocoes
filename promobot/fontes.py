@@ -1,17 +1,14 @@
-"""Uma funcao de leitura de HTML por loja. Loja nova = parser + linha em FONTES."""
-import re
-from urllib.parse import quote, quote_plus, urljoin
+"""Lojas. Loja nova = metodo _nome(termo) em Lojas + nome em FONTES."""
+import time
 
 import httpx
 from bs4 import BeautifulSoup
 
 from .modelos import Oferta, centavos
 
-CABECALHOS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept-Language": "pt-BR,pt;q=0.9",
-}
+# O bot se identifica. Loja que recusar robo fica de fora ou entra por API oficial.
+IDENTIDADE = {"User-Agent": "promobot/1.0", "Accept-Language": "pt-BR,pt;q=0.9"}
+ML = "https://api.mercadolibre.com"
 
 
 class FonteErro(Exception):
@@ -22,76 +19,97 @@ def _preco(no) -> int | None:
     return centavos(no.get_text("", strip=True)) if no else None
 
 
-def ler_mercadolivre(html: str) -> list[Oferta]:
-    ofertas = []
-    for card in BeautifulSoup(html, "html.parser").select("li.ui-search-layout__item"):
-        link = card.select_one("a.poly-component__title, h3 a, a.ui-search-link")
-        atual = card.select_one(".poly-price__current .andes-money-amount")
-        if not link or not atual:
-            continue
-        url = link.get("href", "")
-        m = re.search(r"MLBU?-?\d+", url)
-        preco = _preco(atual)
-        if not m or not preco:
-            continue
-        # Link de anuncio patrocinado e um redirecionador: mantem inteiro.
-        limpo = url if "click1." in url else re.split(r"[?#]", url)[0]
-        ofertas.append(Oferta("mercadolivre", m.group().replace("-", ""),
-                              link.get_text(" ", strip=True), preco, limpo,
-                              _preco(card.select_one("s.andes-money-amount"))))
-    return ofertas
-
-
-def ler_amazon(html: str) -> list[Oferta]:
-    ofertas = []
-    for card in BeautifulSoup(html, "html.parser").select(
-            'div[data-component-type="s-search-result"][data-asin]'):
-        asin, titulo = card["data-asin"], card.select_one("h2")
-        preco = _preco(card.select_one(".a-price:not(.a-text-price) .a-offscreen"))
-        if asin and titulo and preco:
-            ofertas.append(Oferta("amazon", asin, titulo.get_text(" ", strip=True), preco,
-                                  f"https://www.amazon.com.br/dp/{asin}",
-                                  _preco(card.select_one(".a-price.a-text-price .a-offscreen"))))
-    return ofertas
-
-
 def ler_eletrogate(html: str) -> list[Oferta]:
-    """Leitura generica de vitrine: link de produto com preco em R$ no mesmo bloco."""
-    ofertas = {}
-    for card in BeautifulSoup(html, "html.parser").select(
-            "[class*=product-item], [class*=productItem], [class*=product-card], li.product"):
-        link = next((a for a in card.select("a[href]")
-                     if a.get("title") or a.get_text(strip=True)), None)
-        precos = [centavos(p) for p in re.findall(r"R\$\s*[\d.]+,\d{2}", card.get_text(" "))]
-        if not link or not precos:
-            continue
-        url = urljoin("https://www.eletrogate.com/", link["href"]).split("?")[0]
-        ofertas.setdefault(url, Oferta("eletrogate", url,
-                                       link.get("title") or link.get_text(" ", strip=True),
-                                       min(precos[:2]), url,
-                                       max(precos[:2]) if len(precos) > 1 else None))
-    return list(ofertas.values())
-
-
-FONTES = {
-    "mercadolivre": (lambda q: "https://lista.mercadolivre.com.br/" + quote(q.replace(" ", "-")),
-                     ler_mercadolivre),
-    "amazon": (lambda q: "https://www.amazon.com.br/s?k=" + quote_plus(q), ler_amazon),
-    "eletrogate": (lambda q: "https://www.eletrogate.com/busca?q=" + quote_plus(q),
-                   ler_eletrogate),
-}
-
-
-def buscar(cliente: httpx.Client, fonte: str, termo: str) -> list[Oferta]:
-    montar, ler = FONTES[fonte]
-    try:
-        r = cliente.get(montar(termo))
-    except httpx.HTTPError as e:
-        raise FonteErro(f"sem resposta ({type(e).__name__})") from e
-    if r.status_code != 200:
-        raise FonteErro(f"HTTP {r.status_code}")
-    ofertas = ler(r.text)
-    if not ofertas:
-        # Bloqueio e layout novo chegam como 200; nao tratar como "nada em promocao".
-        raise FonteErro("nenhum produto lido (sem resultado, bloqueio ou layout novo)")
+    """Vitrine de categoria. Item esgotado vem sem preco e fica de fora."""
+    cards = BeautifulSoup(html, "html.parser").select(".listagem-item[data-id]")
+    if not cards:
+        raise FonteErro("categoria sem vitrine (bloqueio ou layout novo)")
+    ofertas = []
+    for card in cards:
+        nome, preco = card.select_one("a.nome-produto"), card.select_one("[data-sell-price]")
+        if nome and preco:
+            ofertas.append(Oferta("eletrogate", card["data-id"], nome.get_text(" ", strip=True),
+                                  round(float(preco["data-sell-price"]) * 100), nome["href"],
+                                  _preco(card.select_one("s.preco-venda"))))
     return ofertas
+
+
+class Lojas:
+    def __init__(self, http: httpx.Client, cfg: dict, ml_id: str = "", ml_segredo: str = ""):
+        self.http, self.cfg = http, cfg
+        self.ml_id, self.ml_segredo = ml_id, ml_segredo
+        self._ml_token, self._ml_expira = "", 0.0
+        self._catalogo: list[Oferta] = []
+
+    def _pedir(self, metodo: str, url: str, **kw) -> httpx.Response:
+        try:
+            r = self.http.request(metodo, url, **kw)
+        except httpx.HTTPError as e:
+            raise FonteErro(f"sem resposta ({type(e).__name__})") from None
+        if r.status_code != 200:
+            raise FonteErro(f"HTTP {r.status_code}")
+        return r
+
+    def buscar(self, fonte: str, termo: str) -> list[Oferta]:
+        ofertas = getattr(self, "_" + fonte)(termo)
+        if not ofertas:
+            # Bloqueio e layout novo chegam como 200; nao tratar como "nada em promocao".
+            raise FonteErro("nenhum produto lido (sem resultado, bloqueio ou layout novo)")
+        return ofertas
+
+    def atualizar_catalogo(self):
+        """A busca da Eletrogate e fechada a robos; as categorias sao liberadas no
+        robots.txt, com 10s entre paginas. Le tudo uma vez por ronda."""
+        eg = self.cfg["eletrogate"]
+        catalogo, falhas = {}, []
+        for i, cat in enumerate(eg["categorias"]):
+            if i:
+                time.sleep(eg.get("pausa_segundos", 10))
+            try:
+                pagina = self._pedir("GET", f"https://www.eletrogate.com/{cat}").text
+                catalogo.update((o.id, o) for o in ler_eletrogate(pagina))
+            except FonteErro as e:
+                falhas.append(f"{cat}: {e}")
+        self._catalogo = list(catalogo.values())
+        if falhas:
+            raise FonteErro("; ".join(falhas))
+
+    def _eletrogate(self, termo: str) -> list[Oferta]:
+        if not self._catalogo:
+            raise FonteErro("catálogo ainda não carregado")
+        return self._catalogo
+
+    def _ml(self, caminho: str, **params) -> dict:
+        if time.time() >= self._ml_expira:
+            t = self._pedir("POST", ML + "/oauth/token", data={
+                "grant_type": "client_credentials", "client_id": self.ml_id,
+                "client_secret": self.ml_segredo}).json()
+            self._ml_token = t["access_token"]
+            self._ml_expira = time.time() + t["expires_in"] - 300
+        return self._pedir("GET", ML + caminho, params=params,
+                           headers={"Authorization": f"Bearer {self._ml_token}"}).json()
+
+    def _mercadolivre(self, termo: str) -> list[Oferta]:
+        """API oficial: catalogo de produtos e o menor preco entre os anuncios de cada um."""
+        if not (self.ml_id and self.ml_segredo):
+            raise FonteErro("faltam ML_CLIENT_ID e ML_CLIENT_SECRET no .env")
+        achados = self._ml("/products/search", site_id="MLB", status="active", q=termo, limit=10)
+        ofertas = []
+        for p in achados.get("results", []):
+            try:
+                anuncios = self._ml(f"/products/{p['id']}/items").get("results", [])
+            except FonteErro as e:
+                if str(e) == "HTTP 404":  # produto de catalogo sem ninguem vendendo
+                    continue
+                raise
+            validos = [a for a in anuncios if a.get("price") and a.get("condition") != "used"]
+            if validos:
+                a = min(validos, key=lambda x: x["price"])
+                de = a.get("original_price")
+                ofertas.append(Oferta("mercadolivre", p["id"], p["name"], round(a["price"] * 100),
+                                      f"https://www.mercadolivre.com.br/p/{p['id']}",
+                                      round(de * 100) if de else None))
+        return ofertas
+
+
+FONTES = ("eletrogate", "mercadolivre")

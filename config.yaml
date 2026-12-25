@@ -1,5 +1,5 @@
-intervalo_minutos: 60
-pausa_entre_buscas_segundos: 5
+intervalo_minutos: 180
+pausa_entre_buscas_segundos: 2
 
 promocao:
   # Queda minima em relacao a mediana do historico que o proprio bot coletou.
@@ -13,12 +13,21 @@ promocao:
   queda_para_repetir_pct: 5
   repetir_apos_dias: 14
 
-fontes: [mercadolivre, amazon, eletrogate]
+# "mercadolivre" usa a API oficial e precisa das credenciais no .env. Para ligar:
+# fontes: [eletrogate, mercadolivre]
+fontes: [eletrogate]
+
+eletrogate:
+  pausa_segundos: 10  # pedido no robots.txt da loja
+  # Final do endereco de cada categoria do site.
+  categorias: [ofertas-imperdiveis, esp32, arduino, raspberry-pi, robotica, servo-motor,
+               motores-de-passo, motores-dc, drivers-para-motores, movimento-proximidade,
+               oled, kits-de-robotica]
 
 # Carga inicial da lista. Depois do primeiro start, edite pelo Telegram.
 # "maximo" e opcional: em qualquer preco ate ele, o bot avisa.
 produtos:
-  - busca: esp32 devkit
+  - busca: esp32
   - busca: esp32-s3
   - busca: esp32-cam
   - busca: arduino uno
