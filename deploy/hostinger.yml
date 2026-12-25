@@ -7,7 +7,7 @@ services:
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       ML_CLIENT_ID: ${ML_CLIENT_ID:-}
       ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
-      VERSAO: __VERSAO__
+      VERSAO: 1afa6dc62f4f4d5b663ec732d66f4359e7326f7f
       BANCO: /data/promobot.db
       TZ: America/Sao_Paulo
       PYTHONUNBUFFERED: "1"
