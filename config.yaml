@@ -1,0 +1,36 @@
+intervalo_minutos: 60
+pausa_entre_buscas_segundos: 5
+
+promocao:
+  # Queda minima em relacao a mediana do historico que o proprio bot coletou.
+  queda_minima_pct: 15
+  # Dias diferentes com preco registrado antes de confiar no historico.
+  dias_minimos_historico: 5
+  janela_dias: 60
+  # Desconto "de/por" que a loja anuncia. Pode ser inflado, por isso exige mais.
+  desconto_anunciado_minimo_pct: 35
+  # So repete um alerta se o preco cair mais este tanto, ou depois de N dias.
+  queda_para_repetir_pct: 5
+  repetir_apos_dias: 14
+
+fontes: [mercadolivre, amazon, eletrogate]
+
+# Carga inicial da lista. Depois do primeiro start, edite pelo Telegram.
+# "maximo" e opcional: em qualquer preco ate ele, o bot avisa.
+produtos:
+  - busca: esp32 devkit
+  - busca: esp32-s3
+  - busca: esp32-cam
+  - busca: arduino uno
+  - busca: arduino nano
+  - busca: raspberry pi pico
+  - busca: servo mg996r
+  - busca: servo sg90
+  - busca: motor nema 17
+  - busca: driver tb6612fng
+  - busca: sensor vl53l0x
+  - busca: mpu6050
+  - busca: chassi robo
+
+# Se qualquer uma aparecer no titulo, o anuncio e ignorado.
+ignorar: [capa, case, adesivo, livro, apostila, camiseta, usado]
