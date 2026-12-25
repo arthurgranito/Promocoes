@@ -9,7 +9,7 @@ services:
       ML_CLIENT_SECRET: ${ML_CLIENT_SECRET:-}
       # A chave do DeepSeek e lida do data/.env do Hermes; so DEEPSEEK_API_KEY e usada.
       DEEPSEEK_ENV_FILE: /segredos/hermes.env
-      VERSAO: 5434edf99b430e0e359bcda52918b8691d10e0ff
+      VERSAO: 35ad553e63a90b053e1aa95106033594f13275d0
       BANCO: /data/promobot.db
       TZ: America/Sao_Paulo
       PYTHONUNBUFFERED: "1"
