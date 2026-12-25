@@ -62,9 +62,10 @@ class Bot:
         partes.append(f"💰 <b>{reais(o.preco)}</b>\n{escape(motivo)}")
         partes.append(f'🛒 <a href="{escape(o.url)}">Ver na {escape(nome_da(o.fonte))}</a>')
         texto = "\n\n".join(partes)
-        if o.foto:
+        foto = o.foto and (self.fontes.baixar(o.foto) or o.foto)
+        if foto:
             try:
-                return self.tg.enviar_foto(self.chat, o.foto, texto)
+                return self.tg.enviar_foto(self.chat, foto, texto)
             except TelegramErro as e:
                 log.warning("foto recusada, mando so texto: %s", e)
         self.tg.enviar(self.chat, texto)

@@ -168,10 +168,13 @@ def montar(tmp_path, chat="7", recusar=(), itens=1):
             raise httpx.ConnectError("x", request=req)
         if metodo in recusar:
             return httpx.Response(400, json={"ok": False, "description": "nao"})
-        enviados.append((metodo, json.loads(req.content)))
+        corpo = req.content.decode()
+        enviados.append((metodo, corpo if metodo == "sendPhoto" else json.loads(corpo)))
         return httpx.Response(200, json={"ok": True, "result": {}})
 
     def loja(req):
+        if req.url.path == "/f.jpg":
+            return httpx.Response(200, content=b"BYTES-DA-FOTO")
         if req.url.host == "e":
             return httpx.Response(200, text='<meta property="og:image" content="http://e/f.jpg">'
                                   '<meta name="description" content="Placa com WiFi & Bluetooth para '
@@ -189,9 +192,9 @@ def test_alerta_sozinho_com_foto_descricao_preco_e_link(tmp_path):
     bot.ronda(bot.banco)
     assert len(enviados) == 1
     metodo, corpo = enviados[0]
-    assert metodo == "sendPhoto" and corpo["photo"] == "http://e/f.jpg"
+    assert metodo == "sendPhoto" and "BYTES-DA-FOTO" in corpo
     for trecho in ("ESP32", "WiFi &amp; Bluetooth", "R$ 30,00", 'href="http://e/a"', "Eletrogate"):
-        assert trecho in corpo["caption"]
+        assert trecho in corpo
 
 
 def test_foto_recusada_vai_como_texto(tmp_path):
@@ -234,3 +237,10 @@ def test_so_vira_dono_com_o_codigo(tmp_path):
     bot.tratar({"chat": {"id": 7}, "text": f"/start {bot.codigo}"})
     assert bot.chat == "7"
     assert montar(tmp_path, chat="")[0].chat == "7"  # sobrevive a reinicio
+
+
+def test_foto_que_nao_baixa_vai_como_link(tmp_path):
+    bot, enviados = montar(tmp_path)
+    bot.fontes.baixar = lambda url: None
+    bot.ronda(bot.banco)
+    assert enviados[0][0] == "sendPhoto" and "http://e/f.jpg" in enviados[0][1]

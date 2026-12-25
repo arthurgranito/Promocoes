@@ -1,4 +1,5 @@
 """Leitura das lojas. Loja nova = uma entrada em LOJAS + categorias no config.yaml."""
+import logging
 import re
 import threading
 import time
@@ -10,6 +11,8 @@ import httpx
 from bs4 import BeautifulSoup
 
 from .modelos import Oferta, centavos
+
+log = logging.getLogger("promobot")
 
 # O bot se identifica. Loja que recusar robo fica de fora ou entra por API oficial.
 IDENTIDADE = {"User-Agent": "promobot/1.0", "Accept-Language": "pt-BR,pt;q=0.9"}
@@ -174,6 +177,14 @@ class Fontes:
         with self._leitura:
             foto, descricao = ler_detalhes(html, o.url, o.titulo)
         return replace(o, foto=foto, descricao=descricao)
+
+    def baixar(self, url: str) -> bytes | None:
+        """A foto vai como arquivo: algumas lojas recusam o download feito pelo Telegram."""
+        try:
+            return self._pedir("GET", url).content
+        except FonteErro as e:
+            log.warning("foto nao baixou: %s", e)
+            return None
 
     def _ml(self, caminho: str, **params) -> dict:
         if time.time() >= self._ml_expira:
