@@ -11,6 +11,8 @@ class Oferta:
     preco: int  # centavos
     url: str
     preco_de: int | None = None  # preco "de" anunciado pela loja, centavos
+    foto: str | None = None
+    descricao: str | None = None
 
 
 def normalizar(texto: str) -> str:
@@ -18,12 +20,15 @@ def normalizar(texto: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", sem_acento.lower()))
 
 
-def relevante(titulo: str, busca: str, ignorar: list[str]) -> bool:
-    """Todas as palavras da busca no titulo, e nenhuma ignorada."""
+def ignorado(titulo: str, palavras: list[str]) -> bool:
+    t = f" {normalizar(titulo)} "
+    return any(f" {normalizar(p)} " in t for p in palavras if normalizar(p))
+
+
+def relevante(titulo: str, busca: str) -> bool:
+    """Todas as palavras da busca no titulo."""
     t = normalizar(titulo)
     palavras = set(t.split())
-    if any(f" {normalizar(i)} " in f" {t} " for i in ignorar if normalizar(i)):
-        return False
     junto = t.replace(" ", "")
     # Palavras longas aceitam grafia colada ou separada ("MPU-6050", "ESP32S3").
     return all(p in palavras or (len(p) >= 4 and p in junto) for p in normalizar(busca).split())

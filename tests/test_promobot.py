@@ -5,19 +5,15 @@ import pytest
 
 from promobot.banco import DIA, Banco
 from promobot.bot import Bot
-from promobot.fontes import FonteErro, Lojas, ler_eletrogate
-from promobot.modelos import Oferta, centavos, reais, relevante
+from promobot.fontes import FonteErro, Fontes, ler_detalhes, ler_vitrine
+from promobot.modelos import Oferta, centavos, ignorado, reais, relevante
 from promobot.promocao import avaliar
 from promobot.telegram import Telegram, TelegramErro
 
 REGRAS = dict(queda_minima_pct=15, dias_minimos_historico=5, janela_dias=60,
-              desconto_anunciado_minimo_pct=35, queda_para_repetir_pct=5, repetir_apos_dias=14)
+              desconto_anunciado_minimo_pct=25, economia_minima=5, alertas_por_ronda=2,
+              queda_para_repetir_pct=5, repetir_apos_dias=14)
 AGORA = 1000 * DIA + 100.0
-# Trecho reduzido no formato visto na pagina real em dez/2026.
-EG = """<div class="listagem-item" data-id="9"><a class="nome-produto" href="http://e/a">ESP32</a>
-<s class="preco-venda">R$ 60,00</s><strong data-sell-price="30.00">R$ 30,00</strong></div>
-<div class="listagem-item indisponivel" data-id="8"><a class="nome-produto" href="http://e/b">
-Esgotado</a></div>"""
 
 
 def of(preco, de=None):
@@ -43,13 +39,20 @@ def test_reais():
 
 @pytest.mark.parametrize("titulo,busca,ok", [
     ("Placa ESP32-S3 DevKit", "esp32-s3", True), ("Módulo MPU-6050", "mpu6050", True),
-    ("Placa ESP32 comum", "esp32-s3", False), ("Case para Arduino Uno", "arduino uno", False)])
+    ("Placa ESP32 comum", "esp32-s3", False)])
 def test_relevante(titulo, busca, ok):
-    assert relevante(titulo, busca, ["case"]) is ok
+    assert relevante(titulo, busca) is ok
 
+
+def test_ignorado():
+    assert ignorado("Livro Arduino Básico", ["livro"])
+    assert not ignorado("Placa Livre", ["livro"])
+
+
+# --- o que conta como promocao ---
 
 def test_queda_real_alerta():
-    assert "20% abaixo" in avaliar(of(4000), None, com_historico([5000] * 5), REGRAS, AGORA)
+    assert "20% abaixo" in avaliar(of(4000), None, com_historico([5000] * 5), REGRAS, AGORA)[1]
 
 
 def test_desconto_inflado_nao_alerta_com_historico():
@@ -57,7 +60,12 @@ def test_desconto_inflado_nao_alerta_com_historico():
 
 
 def test_anunciado_vale_sem_historico():
-    assert "sem histórico" in avaliar(of(5000, 10000), None, Banco(":memory:"), REGRAS, AGORA)
+    assert avaliar(of(5000, 10000), None, Banco(":memory:"), REGRAS, AGORA)[0] == 50
+
+
+def test_economia_de_centavos_nao_alerta():
+    assert avaliar(of(120, 390), None, Banco(":memory:"), REGRAS, AGORA) is None
+    assert avaliar(of(100), None, com_historico([300] * 5), REGRAS, AGORA) is None
 
 
 def test_nao_repete_ate_cair_mais_ou_passar_tempo():
@@ -68,18 +76,61 @@ def test_nao_repete_ate_cair_mais_ou_passar_tempo():
     assert avaliar(of(3000), 3500, b, REGRAS, AGORA + 15 * DIA)
 
 
-def test_semear_nao_ressuscita_removido():
-    b = Banco(":memory:")
-    b.semear([{"busca": "a"}])
-    b.remover(1)
-    b.semear([{"busca": "a"}])
-    assert b.produtos() == []
+# --- leitura das lojas: trechos reduzidos das paginas reais de dez/2026 ---
+
+EG = """<div class="listagem-item" data-id="9"><a class="nome-produto" href="http://e/a">ESP32</a>
+<s class="preco-venda">R$ 60,00</s><strong data-sell-price="30.00">R$ 30,00</strong></div>
+<div class="listagem-item indisponivel" data-id="8"><a class="nome-produto" href="http://e/b">
+Fora</a>indisponível</div>"""
 
 
-def test_ler_eletrogate_ignora_esgotado_e_acusa_bloqueio():
-    assert ler_eletrogate(EG) == [Oferta("eletrogate", "9", "ESP32", 3000, "http://e/a", 6000)]
+@pytest.mark.parametrize("fonte,html,esperado", [
+    ("eletrogate", EG, [("9", 3000, 6000)]),
+    ("robocore", """<ul class="grid"><li><a href="/p/r4"><div class="lista_titulo">R4</div>
+      <div class="lista_preco"><div>De <span>R$ 259,90</span></div><div>10%</div>
+      <div><span>R$</span>233,91</div><span>3X R$ 77,97</span> R$ 222,21 no PIX</div></a></li>
+      <li><a href="/p/leo"><div class="lista_titulo">Leo</div><div>Esgotado</div>
+      <div class="lista_preco">R$ 129,00</div></a></li>
+      <li><a href="/p/z"><div class="lista_titulo">Z</div>
+      <div class="lista_preco">R$ 1.290,00 3X R$ 430,00</div></a></li></ul>""",
+     [("/p/r4", 23391, 25990), ("/p/z", 129000, None)]),
+    ("makerhero", """<li class="product"><a class="woocommerce-LoopProduct-link" href="http://m/n/">
+      <h2>Nicla</h2></a><span class="electro-price"><del><span class="amount"><bdi>R$739,90</bdi>
+      </span></del> <ins><span class="amount"><bdi>R$369,90</bdi></span></ins></span></li>
+      <li class="product"><a class="woocommerce-LoopProduct-link" href="http://m/u/"><h2>Uno</h2></a>
+      <span class="electro-price"><span class="amount"><bdi>R$50,00</bdi></span></span></li>""",
+     [("/n/", 36990, 73990), ("/u/", 5000, None)]),
+    ("saravati", """<li class="product-item"><a class="product-item-link" href="http://s/m">M</a>
+      <span data-price-type="finalPrice">R$176,90</span>
+      <span data-price-type="oldPrice">R$199,90</span></li>""", [("/m", 17690, 19990)]),
+])
+def test_ler_vitrine(fonte, html, esperado):
+    assert [(o.id, o.preco, o.preco_de) for o in ler_vitrine(fonte, html)] == esperado
+
+
+def test_pagina_sem_produto_e_erro():
     with pytest.raises(FonteErro):
-        ler_eletrogate("Acesso Bloqueado")
+        ler_vitrine("eletrogate", "Acesso Bloqueado")
+
+
+def test_detalhes_pula_logo_e_texto_generico():
+    html = """<meta property="og:image" content="http://m/logo.svg">
+    <meta name="twitter:image" content="/foto.jpg">
+    <meta name="description" content="Compre ESP32 na loja com os melhores preços do mercado agora">
+    <div itemprop="description">Descrição Placa com WiFi e Bluetooth, ideal para projetos de IoT.</div>"""
+    assert ler_detalhes(html, "http://m/p", "ESP32") == (
+        "http://m/foto.jpg", "Placa com WiFi e Bluetooth, ideal para projetos de IoT.")
+
+
+def test_loja_que_recusa_para_na_terceira():
+    pedidos = []
+
+    def loja(req):
+        pedidos.append(1)
+        return httpx.Response(503)
+    f = Fontes(httpx.Client(transport=httpx.MockTransport(loja)), dormir=lambda s: None)
+    ofertas, falha = f.varrer("robocore", ["a", "b", "c", "d", "e"])
+    assert ofertas == [] and "HTTP 503" in falha and len(pedidos) == 3
 
 
 def test_mercadolivre_menor_preco_novo_e_reusa_token():
@@ -91,47 +142,77 @@ def test_mercadolivre_menor_preco_novo_e_reusa_token():
             return httpx.Response(200, json={"access_token": "t", "expires_in": 21600})
         assert req.headers["Authorization"] == "Bearer t"
         if req.url.path == "/products/search":
-            return httpx.Response(200, json={"results": [{"id": "MLB1", "name": "ESP32"},
-                                                         {"id": "MLB2", "name": "Sem anuncio"}]})
+            return httpx.Response(200, json={"results": [
+                {"id": "MLB1", "name": "ESP32", "pictures": [{"url": "http://f"}]},
+                {"id": "MLB2", "name": "Sem anuncio"}]})
         if "MLB2" in req.url.path:
             return httpx.Response(404, json={})
         return httpx.Response(200, json={"results": [
             {"price": 40.5, "original_price": 60, "condition": "new"},
             {"price": 10, "condition": "used"}, {"price": 45, "condition": "new"}]})
-    lojas = Lojas(httpx.Client(transport=httpx.MockTransport(api)), {}, "id", "s")
-    assert lojas.buscar("mercadolivre", "esp32") == [
-        Oferta("mercadolivre", "MLB1", "ESP32", 4050, "https://www.mercadolivre.com.br/p/MLB1", 6000)]
+    f = Fontes(httpx.Client(transport=httpx.MockTransport(api)), "id", "s", lambda s: None)
+    assert f.varrer("mercadolivre", ["esp32"]) == ([Oferta(
+        "mercadolivre", "MLB1", "ESP32", 4050, "https://www.mercadolivre.com.br/p/MLB1", 6000,
+        "http://f")], None)
     assert len(tokens) == 1
 
 
-def montar(tmp_path, chat="7", falha=False):
+# --- bot ---
+
+def montar(tmp_path, chat="7", recusar=(), itens=1):
     enviados = []
 
     def tg(req):
-        if falha:
+        metodo = req.url.path.rsplit("/", 1)[1]
+        if "tudo" in recusar:
             raise httpx.ConnectError("x", request=req)
-        enviados.append(json.loads(req.content))
+        if metodo in recusar:
+            return httpx.Response(400, json={"ok": False, "description": "nao"})
+        enviados.append((metodo, json.loads(req.content)))
         return httpx.Response(200, json={"ok": True, "result": {}})
-    loja = httpx.MockTransport(lambda r: httpx.Response(200, text=EG))
-    cfg = dict(fontes=["eletrogate"], eletrogate=dict(categorias=["esp32"]), promocao=REGRAS, pausa_entre_buscas_segundos=0,
-               produtos=[{"busca": "esp32"}])
-    bot = Bot(cfg, str(tmp_path / "b.db"),
-              Telegram("SEGREDO", httpx.Client(transport=httpx.MockTransport(tg))),
-              chat, Lojas(httpx.Client(transport=loja), cfg))
+
+    def loja(req):
+        if req.url.host == "e":
+            return httpx.Response(200, text='<meta property="og:image" content="http://e/f.jpg">'
+                                  '<meta name="description" content="Placa com WiFi & Bluetooth para '
+                                  'projetos de robótica.">')
+        return httpx.Response(200, text="".join(EG.replace('"9"', f'"9{i}"') for i in range(itens)))
+    fontes = Fontes(httpx.Client(transport=httpx.MockTransport(loja)), dormir=lambda s: None)
+    bot = Bot(dict(lojas={"eletrogate": ["esp32"]}, promocao=REGRAS), str(tmp_path / "b.db"),
+              Telegram("SEGREDO", httpx.Client(transport=httpx.MockTransport(tg))), chat, fontes)
     return bot, enviados
 
 
-def test_ronda_envia_uma_vez(tmp_path):
+def test_alerta_sozinho_com_foto_descricao_preco_e_link(tmp_path):
     bot, enviados = montar(tmp_path)
     bot.ronda(bot.banco)
     bot.ronda(bot.banco)
-    assert len(enviados) == 1 and "R$ 30,00" in enviados[0]["text"]
+    assert len(enviados) == 1
+    metodo, corpo = enviados[0]
+    assert metodo == "sendPhoto" and corpo["photo"] == "http://e/f.jpg"
+    for trecho in ("ESP32", "WiFi &amp; Bluetooth", "R$ 30,00", 'href="http://e/a"', "Eletrogate"):
+        assert trecho in corpo["caption"]
+
+
+def test_foto_recusada_vai_como_texto(tmp_path):
+    bot, enviados = montar(tmp_path, recusar=("sendPhoto",))
+    bot.ronda(bot.banco)
+    assert [m for m, _ in enviados] == ["sendMessage"]
+
+
+def test_excesso_sai_nas_rondas_seguintes(tmp_path):
+    bot, enviados = montar(tmp_path, itens=5)
+    quantos = []
+    for _ in range(4):
+        bot.ronda(bot.banco)
+        quantos.append(len(enviados))
+    assert quantos == [2, 4, 5, 5]
 
 
 def test_falha_no_envio_tenta_de_novo_e_nao_vaza_token(tmp_path):
-    bot, _ = montar(tmp_path, falha=True)
+    bot, _ = montar(tmp_path, recusar=("tudo",))
     bot.ronda(bot.banco)
-    assert bot.banco.ultimo_alerta("eletrogate", "9") is None
+    assert bot.banco.ultimo_alerta("eletrogate", "90") is None
     with pytest.raises(TelegramErro) as e:
         bot.tg.enviar(1, "x")
     assert "SEGREDO" not in str(e.value)
@@ -139,27 +220,10 @@ def test_falha_no_envio_tenta_de_novo_e_nao_vaza_token(tmp_path):
 
 def test_so_o_dono_comanda(tmp_path):
     bot, enviados = montar(tmp_path)
-    bot.tratar({"chat": {"id": 99}, "text": "/remover 1"})
-    assert not enviados and len(bot.banco.produtos()) == 1
+    bot.tratar({"chat": {"id": 99}, "text": "/add esp32 | 10"})
+    assert not enviados and bot.banco.produtos() == []
     bot.tratar({"chat": {"id": 7}, "text": "/add esp32-c3 | 25"})
-    assert bot.banco.produtos()[1][1:] == ("esp32-c3", 2500)
-
-
-def test_loja_que_recusa_descansa_ate_a_proxima_ronda(tmp_path):
-    pedidos = []
-
-    def loja(req):
-        pedidos.append(1)
-        return httpx.Response(503)
-    bot, _ = montar(tmp_path)
-    bot.cfg["fontes"] = ["mercadolivre"]
-    bot.lojas = Lojas(httpx.Client(transport=httpx.MockTransport(loja)), bot.cfg, "id", "s")
-    for i in range(6):
-        bot.banco.adicionar(f"p{i}", None)
-    bot.ronda(bot.banco)
-    assert len(pedidos) == 3 and "HTTP 503" in bot.status
-    bot.ronda(bot.banco)
-    assert len(pedidos) == 6
+    assert bot.banco.produtos()[0][1:] == ("esp32-c3", 2500)
 
 
 def test_so_vira_dono_com_o_codigo(tmp_path):

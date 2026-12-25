@@ -1,5 +1,5 @@
-intervalo_minutos: 180
-pausa_entre_buscas_segundos: 2
+# De quanto em quanto tempo uma ronda comeca.
+intervalo_minutos: 10
 
 promocao:
   # Queda minima em relacao a mediana do historico que o proprio bot coletou.
@@ -7,39 +7,51 @@ promocao:
   # Dias diferentes com preco registrado antes de confiar no historico.
   dias_minimos_historico: 5
   janela_dias: 60
-  # Desconto "de/por" que a loja anuncia. Pode ser inflado, por isso exige mais.
-  desconto_anunciado_minimo_pct: 35
+  # Enquanto nao ha historico, vale o desconto "de/por" da loja, que pode ser inflado.
+  desconto_anunciado_minimo_pct: 25
+  # Ignora desconto que economiza menos que isto, em reais.
+  economia_minima: 5
+  # Os melhores primeiro; o que passar daqui sai nas rondas seguintes.
+  alertas_por_ronda: 5
   # So repete um alerta se o preco cair mais este tanto, ou depois de N dias.
   queda_para_repetir_pct: 5
   repetir_apos_dias: 14
 
-# "mercadolivre" usa a API oficial e precisa das credenciais no .env. Para ligar:
-# fontes: [eletrogate, mercadolivre]
-fontes: [eletrogate]
+# Se qualquer uma aparecer no titulo, o produto e ignorado.
+ignorar: [livro, apostila, camiseta, adesivo, caneca]
 
-eletrogate:
-  pausa_segundos: 10  # pedido no robots.txt da loja
-  # Final do endereco de cada categoria do site.
-  categorias: [ofertas-imperdiveis, esp32, arduino, raspberry-pi, robotica, servo-motor,
-               motores-de-passo, motores-dc, drivers-para-motores, movimento-proximidade,
-               oled, kits-de-robotica]
-
-# Carga inicial da lista. Depois do primeiro start, edite pelo Telegram.
-# "maximo" e opcional: em qualquer preco ate ele, o bot avisa.
-produtos:
-  - busca: esp32
-  - busca: esp32-s3
-  - busca: esp32-cam
-  - busca: arduino uno
-  - busca: arduino nano
-  - busca: raspberry pi pico
-  - busca: servo mg996r
-  - busca: servo sg90
-  - busca: motor nema 17
-  - busca: driver tb6612fng
-  - busca: sensor vl53l0x
-  - busca: mpu6050
-  - busca: chassi robo
-
-# Se qualquer uma aparecer no titulo, o anuncio e ignorado.
-ignorar: [capa, case, adesivo, livro, apostila, camiseta, usado]
+# Categorias lidas em cada loja (final do endereco). Apague uma loja para desligar.
+lojas:
+  eletrogate: [ofertas-imperdiveis, esp32, arduino, raspberry-pi, robotica, servo-motor,
+    motores-de-passo, motores-dc, drivers-para-motores, movimento-proximidade, oled,
+    kits-de-robotica]
+  robocore: [placas-desenvolvimento, placa-arduino, placa-arduino-compativel, placa-robocore,
+    kit-arduino, placa-raspberry-pi, sensor, driver-motor, display, wireless,
+    motor-caixas-de-reducao, robotica-automacao]
+  makerhero: [categoria/outlet/, categoria/wireless-e-iot/esp32/, categoria/arduino/placas-arduino/,
+    categoria/arduino/kits-arduino/, categoria/placas-de-desenvolvimento/,
+    categoria/raspberry-pi/placas-raspberry-pi/, categoria/robotica/,
+    categoria/robotica/servo-motor/, categoria/motores/, categoria/motores/drivers/,
+    categoria/sensores/, categoria/display-e-iluminacao/display-oled/]
+  usinainfo: [esp32-611, placas-arduino-compativel-371, kit-arduino-compativel-407, sensores-474,
+    robotica-e-motores-372, servo-motores-469, motor-de-passo-472, driver-para-motor-479,
+    kit-robotica-467, placa-raspberry-pi-489, display-arduino-405, modulos-para-arduino-475]
+  saravati: [arduino/placas-arduino.html, arduino/sensores-arduino.html,
+    wireless-e-iot/esp32-stm32.html, educacionais/robotica.html, educacionais/kit-arduino.html,
+    raspberry-pi/placas-raspberry-pi.html, motores/motor-de-passo.html, motores/micro-servo.html,
+    motores/driver-de-motor-de-passo.html, sensores-e-modulos.html,
+    prototipagem/displays-e-leds/oleds.html]
+  casadarobotica: [placas/esp/placas, placas/arduino/placas, placas/compativeis-com-arduino,
+    placas/raspberry-pi/placas, iot/placas, kits/arduino, kits/roboticos, robotica/servos,
+    robotica/motores-de-passo, robotica/motores-dc, robotica/drivers, robotica/chassi-s,
+    robotica/bracos, displays/oleds, sensores/movimento-proximidade]
+  baudaeletronica: [ofertas, iot/esp32, arduino/placas-arduino, arduino/sensores, arduino/modulos,
+    iot/raspberry-pi, kits-didaticos/kit-de-robotica, motores/micro-servo,
+    motores/motor-de-passo/nema-17, motores/driver, prototipagem/displays-lcds/display-oled]
+  huinfinito: [5-arduino, 6-sensores, 59-motores, 25-drivers-controladores,
+    56-comunicacao-sem-fio-wireless, 60-telas-lcd-display]
+  smartkits: [embarcados/esp32/placas, embarcados/esp32/kits, arduino/placas-arduino,
+    arduino/kits-arduino, embarcados/raspberry-pi, robotica/kits-de-robotica, robotica/chassis,
+    robotica/servo-motor, robotica/motores, robotica/drivers, sensores, displays/oled]
+  # API oficial: aqui sao termos de busca. Precisa de ML_CLIENT_ID e ML_CLIENT_SECRET no .env.
+  # mercadolivre: [esp32, esp32-s3, arduino uno, raspberry pi pico, servo mg996r, nema 17]

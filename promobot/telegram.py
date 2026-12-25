@@ -25,6 +25,9 @@ class Telegram:
         self._chamar("sendMessage", chat_id=chat, text=html, parse_mode="HTML",
                      link_preview_options={"is_disabled": True})
 
+    def enviar_foto(self, chat: str | int, foto: str, html: str):
+        self._chamar("sendPhoto", chat_id=chat, photo=foto, caption=html, parse_mode="HTML")
+
     def atualizacoes(self, offset: int, espera: int) -> list[dict]:
         return self._chamar("getUpdates", offset=offset, timeout=espera,
                             allowed_updates=["message"])

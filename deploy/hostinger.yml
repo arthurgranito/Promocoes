@@ -2,7 +2,7 @@ services:
   promobot:
     image: python:3.13-slim
     restart: unless-stopped
-    mem_limit: 256m
+    mem_limit: 512m
     environment:
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       ML_CLIENT_ID: ${ML_CLIENT_ID:-}

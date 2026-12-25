@@ -22,15 +22,6 @@ class Banco:
             CREATE TABLE IF NOT EXISTS estado(chave TEXT PRIMARY KEY, valor TEXT);
         """)
 
-    def semear(self, produtos: list[dict]):
-        """Importa a lista do config uma unica vez, para nao desfazer remocoes."""
-        if self.c.execute("SELECT 1 FROM estado WHERE chave='semeado'").fetchone():
-            return
-        for p in produtos:
-            m = p.get("maximo")
-            self.adicionar(str(p["busca"]), round(m * 100) if m is not None else None)
-        self.c.execute("INSERT INTO estado VALUES('semeado', '1')")
-
     def dono(self) -> str:
         r = self.c.execute("SELECT valor FROM estado WHERE chave='dono'").fetchone()
         return r[0] if r else ""
@@ -38,10 +29,11 @@ class Banco:
     def definir_dono(self, chat: str):
         self.c.execute("INSERT OR REPLACE INTO estado VALUES('dono', ?)", (chat,))
 
-    def produtos(self) -> list[tuple[int, str, int | None]]:
-        return self.c.execute("SELECT id, busca, maximo FROM produtos ORDER BY id").fetchall()
+    def produtos(self) -> list[tuple[int, str, int]]:
+        return self.c.execute("SELECT id, busca, maximo FROM produtos "
+                              "WHERE maximo IS NOT NULL ORDER BY id").fetchall()
 
-    def adicionar(self, busca: str, maximo: int | None):
+    def adicionar(self, busca: str, maximo: int):
         self.c.execute(
             "INSERT INTO produtos(busca, maximo) VALUES(?, ?) "
             "ON CONFLICT(busca) DO UPDATE SET maximo=excluded.maximo", (busca, maximo))
@@ -61,6 +53,9 @@ class Banco:
         self.c.execute(
             "INSERT INTO precos VALUES(?,?,?,?) ON CONFLICT(fonte, item, dia) "
             "DO UPDATE SET preco=min(preco, excluded.preco)", (fonte, item, dia, preco))
+
+    def podar(self, janela_dias: int):
+        self.c.execute("DELETE FROM precos WHERE dia<?", (int(time.time() // DIA) - janela_dias,))
 
     def ultimo_alerta(self, fonte: str, item: str):
         return self.c.execute("SELECT preco, quando FROM alertas WHERE fonte=? AND item=?",
