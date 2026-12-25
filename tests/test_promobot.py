@@ -1,4 +1,6 @@
 import json
+import re
+from html import unescape
 
 import httpx
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from promobot.banco import DIA, Banco
 from promobot.bot import Bot
 from promobot.fontes import FonteErro, Fontes, ler_detalhes, ler_vitrine
+from promobot.ia import IA, achar_chave
 from promobot.modelos import Oferta, centavos, ignorado, reais, relevante
 from promobot.promocao import avaliar
 from promobot.telegram import Telegram, TelegramErro
@@ -244,3 +247,40 @@ def test_foto_que_nao_baixa_vai_como_link(tmp_path):
     bot.fontes.baixar = lambda url: None
     bot.ronda(bot.banco)
     assert enviados[0][0] == "sendPhoto" and "http://e/f.jpg" in enviados[0][1]
+
+
+# --- IA ---
+
+def ia_falsa(conteudo, status=200):
+    return IA("CHAVE", "m", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(
+        status, json={"choices": [{"message": {"content": conteudo}}]}))))
+
+
+def test_alerta_com_resumo_e_ideias_cabe_na_legenda(tmp_path):
+    bot, enviados = montar(tmp_path)
+    bot.ia = ia_falsa(json.dumps({"resumo": "palavra " * 90, "ideias": ["Robô <legal> " * 30] * 5}))
+    legendas = []
+    bot.tg.enviar_foto = lambda chat, foto, html: legendas.append(html)
+    bot.ronda(bot.banco)
+    assert "Dá pra fazer" in legendas[0] and "&lt;legal&gt;" in legendas[0]
+    assert legendas[0].count("•") == 3
+    assert len(unescape(re.sub(r"<[^>]+>", "", legendas[0]))) <= 1024
+
+
+@pytest.mark.parametrize("conteudo,status", [("nao e json", 200), ("[]", 200), ("{}", 402),
+                                             ('{"resumo": null, "ideias": []}', 200)])
+def test_ia_com_problema_nao_impede_o_alerta(tmp_path, conteudo, status):
+    bot, enviados = montar(tmp_path)
+    bot.ia = ia_falsa(conteudo, status)
+    bot.ronda(bot.banco)
+    assert len(enviados) == 1 and "WiFi" in enviados[0][1]
+
+
+def test_chave_vem_do_env_do_hermes(tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    arq = tmp_path / ".env"
+    monkeypatch.setenv("DEEPSEEK_ENV_FILE", str(arq))
+    arq.write_text('OUTRA=1\nDEEPSEEK_API_KEY="sk-abc"\n')
+    assert achar_chave() == "sk-abc"
+    arq.write_text("DEEPSEEK_KEY=sk-segredo\n")
+    assert achar_chave() == "" and "sk-segredo" not in caplog.text and "DEEPSEEK_KEY" in caplog.text

@@ -8,6 +8,9 @@ de bom, com foto, descrição, preço e link. Até 5 alertas por ronda, os maior
 É bom quando o preço cai 15% abaixo da mediana do histórico que o bot guarda. Nos primeiros
 5 dias, sem histórico, vale o desconto de 25% ou mais anunciado pela loja.
 
+Com `DEEPSEEK_API_KEY`, cada alerta traz também um resumo do que o item faz e ideias de
+projeto. O deploy da Hostinger lê essa chave do `.env` do projeto Hermes, na mesma VPS.
+
 ## Subir na VPS
 
 Precisa de Docker com o plugin compose.

@@ -1,6 +1,9 @@
 # De quanto em quanto tempo uma ronda comeca.
 intervalo_minutos: 10
 
+# DeepSeek: resumo e ideias de projeto em cada alerta. Precisa de DEEPSEEK_API_KEY.
+modelo_ia: deepseek-flash
+
 promocao:
   # Queda minima em relacao a mediana do historico que o proprio bot coletou.
   queda_minima_pct: 15

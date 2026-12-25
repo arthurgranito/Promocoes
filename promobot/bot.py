@@ -13,6 +13,7 @@ import yaml
 
 from .banco import Banco
 from .fontes import FONTES, IDENTIDADE, Fontes, nome_da
+from .ia import IA, achar_chave
 from .modelos import Oferta, centavos, ignorado, reais, relevante
 from .promocao import avaliar
 from .telegram import Telegram, TelegramErro
@@ -31,8 +32,9 @@ Se quiser:
 
 
 class Bot:
-    def __init__(self, cfg: dict, caminho_banco: str, tg: Telegram, chat: str, fontes: Fontes):
-        self.cfg, self.caminho, self.tg, self.fontes = cfg, caminho_banco, tg, fontes
+    def __init__(self, cfg: dict, caminho_banco: str, tg: Telegram, chat: str, fontes: Fontes,
+                 ia: IA | None = None):
+        self.cfg, self.caminho, self.tg, self.fontes, self.ia = cfg, caminho_banco, tg, fontes, ia
         self.status = "Ainda estou na primeira ronda, leva uns 3 minutos."
         self.catalogo: dict[str, list[Oferta]] = {}
         self.banco = Banco(caminho_banco)
@@ -56,8 +58,15 @@ class Bot:
 
     def _alertar(self, o: Oferta, motivo: str):
         o = self.fontes.detalhar(o)
-        partes = [f"🔥 <b>{escape(o.titulo[:200])}</b>"]
-        if o.descricao:
+        explicacao = self.ia.explicar(o) if self.ia else None
+        # A legenda da foto aceita 1024 caracteres: os limites abaixo somam menos que isso.
+        partes = [f"🔥 <b>{escape(o.titulo[:150])}</b>"]
+        if explicacao:
+            resumo, ideias = explicacao
+            partes.append(f"📦 {escape(resumo)}")
+            if ideias:
+                partes.append("💡 <b>Dá pra fazer:</b>\n" + "\n".join(f"• {escape(i)}" for i in ideias))
+        elif o.descricao:
             partes.append(escape(shorten(o.descricao, 220, placeholder="...")))
         partes.append(f"💰 <b>{reais(o.preco)}</b>\n{escape(motivo)}")
         partes.append(f'🛒 <a href="{escape(o.url)}">Ver na {escape(nome_da(o.fonte))}</a>')
@@ -193,5 +202,8 @@ def main():
     http = httpx.Client(headers=IDENTIDADE, timeout=25, follow_redirects=True)
     fontes = Fontes(http, os.environ.get("ML_CLIENT_ID", "").strip(),
                     os.environ.get("ML_CLIENT_SECRET", "").strip())
+    chave = achar_chave()
+    log.info("IA %s", "ligada" if chave else "desligada")
+    ia = IA(chave, cfg.get("modelo_ia", "deepseek-flash")) if chave else None
     Bot(cfg, os.environ.get("BANCO", "data/promobot.db"), Telegram(token),
-        os.environ.get("TELEGRAM_CHAT_ID", "").strip(), fontes).rodar()
+        os.environ.get("TELEGRAM_CHAT_ID", "").strip(), fontes, ia).rodar()
